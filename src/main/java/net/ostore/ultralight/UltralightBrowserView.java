@@ -24,7 +24,8 @@ import com.mojang.renderpearl.api.textures.GpuTexture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.input.KeyEvent;
 import com.mojang.blaze3d.platform.NativeImage;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.ExternalTextureProvider;
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.resources.Identifier;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.cursor.CursorType;
@@ -93,7 +94,10 @@ public final class UltralightBrowserView {
     private final int viewId;
 
     // MC texture adossée à un buffer natif que nous possédons.
-    private DynamicTexture mcTexture;
+    /** Image native portée par notre tampon : DynamicTexture a disparu en 26.4, on garde donc
+     *  nous-mêmes l'image et les ressources GPU (texture, vue, échantillonneur). */
+    private NativeImage mcImage;
+    private TextureResources mcRes;
     private Identifier texIdentifier;
     private int texW, texH;          // taille de la texture courante
     private ByteBuffer pixelBuffer;   // mémoire native libérée par NativeImage.close()
@@ -191,7 +195,7 @@ public final class UltralightBrowserView {
     public void resize(int physicalWidth, int physicalHeight) {
         UltralightEngine.checkRenderThread("resize");
         if (physicalWidth <= 0 || physicalHeight <= 0) return;   // fenêtre minimisée
-        if (physicalWidth == texW && physicalHeight == texH && mcTexture != null) return;
+        if (physicalWidth == texW && physicalHeight == texH && mcRes != null) return;
         view.resize(physicalWidth, physicalHeight);
         // Libération immédiate ici, et elle est sûre : UltralightPanel redimensionne AVANT de
         // dessiner et ne dessine rien tant que la nouvelle texture n'est pas prête. La reporter
@@ -601,7 +605,7 @@ public final class UltralightBrowserView {
             int srcStride = surface.getRowBytes() / 4;
             blit(src, srcStride, w, 0, dy, w, dh);
             needsFullUpload = false;
-            if (full) mcTexture.upload();      // 1er paint / resize : upload plein (cree aussi la GpuTexture)
+            if (full) uploadFull();            // 1er paint / resize : upload plein
             else      uploadBand(dy, dh, w);   // sinon : seulement la bande sale
             textureReady = true;
             paintCount++;
@@ -635,7 +639,7 @@ public final class UltralightBrowserView {
                     "view" + viewId + "_" + (dumpCount++) + "_" + w + "x" + h
                             + "_stride" + usedStride + "_declared" + declaredStride + ".png");
             java.nio.file.Files.createDirectories(out.getParent());
-            mcTexture.getPixels().writeToFile(out);
+            mcImage.writeToFile(out);
             LOG.info("[ul-view:{}] dump texture → {}", viewId, out.toAbsolutePath());
         } catch (Throwable t) {
             LOG.warn("[ul-view:{}] dump texture échoué : {}", viewId, t.toString());
@@ -652,8 +656,8 @@ public final class UltralightBrowserView {
      * Repli sur l'upload plein si la GpuTexture n'existe pas encore ou si l'appel echoue.
      */
     private void uploadBand(int y0, int rows, int w) {
-        GpuTexture gpu = mcTexture.getTexture();
-        if (gpu == null || pixelBuffer == null) { mcTexture.upload(); return; }
+        GpuTexture gpu = mcRes == null ? null : mcRes.texture();
+        if (gpu == null || pixelBuffer == null) { uploadFull(); return; }
         try {
             ByteBuffer band = MemoryUtil.memSlice(pixelBuffer, y0 * w * 4, rows * w * 4);
             RenderSystem.getDevice().createCommandEncoder()
@@ -666,8 +670,14 @@ public final class UltralightBrowserView {
                 LOG.warn("[ul-view:{}] upload par bande indisponible, repli sur l'upload plein : {}",
                         viewId, t.toString());
             }
-            mcTexture.upload();
+            uploadFull();
         }
+    }
+
+    /** Renvoie toute l'image au GPU (l'ancien DynamicTexture.upload()). */
+    private void uploadFull() {
+        if (mcImage == null || mcRes == null) return;
+        mcImage.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(), mcRes.texture());
     }
 
     /** Repli d'upload déjà signalé (on ne veut pas un log par frame). */
@@ -709,7 +719,7 @@ public final class UltralightBrowserView {
     }
 
     private void ensureMcTexture(int w, int h) {
-        if (mcTexture != null) return;
+        if (mcRes != null) return;
         long bytes = (long) w * h * 4L;
         // memAlloc prend un int : au-dela de 2 Go la conversion tronquerait silencieusement et on
         // ecrirait hors du tampon. On refuse, en le disant.
@@ -728,14 +738,19 @@ public final class UltralightBrowserView {
         try {
             // Des que la NativeImage detient l'adresse, c'est SA fermeture qui libere le tampon.
             img = new NativeImage(NativeImage.Format.RGBA, w, h, false, MemoryUtil.memAddress(buf));
-            DynamicTexture tex = new DynamicTexture(() -> "ul_view_" + viewId, img);
+            // from2dImage crée la GpuTexture, sa vue et l'échantillonneur, et y envoie l'image.
+            TextureResources res = TextureResources.from2dImage(() -> "ul_view_" + viewId, img);
             Identifier id = Identifier.fromNamespaceAndPath("ultralight", "ul_view_" + viewId);
             Minecraft mc = Minecraft.getInstance();
-            if (mc != null) mc.getTextureManager().register(id, tex);
+            // ExternalTextureProvider ne possède rien (releaseTexture est vide) : la durée de vie
+            // des ressources reste la nôtre, l'enregistrement ne sert qu'à retrouver la texture
+            // par son identifiant, comme avant.
+            if (mc != null) mc.getTextureManager().registerProvider(id, new ExternalTextureProvider(res));
 
             pixelBuffer   = buf;
             pixelInts     = buf.order(ByteOrder.nativeOrder()).asIntBuffer();
-            mcTexture     = tex;
+            mcImage       = img;
+            mcRes         = res;
             texIdentifier = id;
             texW = w;
             texH = h;
@@ -764,17 +779,34 @@ public final class UltralightBrowserView {
         // TextureManager (arret du jeu), on ferme nous-memes : sinon le tampon fuit.
         Identifier id = texIdentifier;
         if (id != null && mc != null) {
-            if (deferred) UltralightEngine.deferRelease(() -> mc.getTextureManager().release(id));
-            else          mc.getTextureManager().release(id);
-        } else if (mcTexture != null) {
-            mcTexture.close();
+            TextureResources res = mcRes;
+            NativeImage image = mcImage;
+            Runnable libere = () -> {
+                mc.getTextureManager().release(id);
+                closeGpu(res, image);
+            };
+            if (deferred) UltralightEngine.deferRelease(libere);
+            else          libere.run();
+        } else {
+            closeGpu(mcRes, mcImage);
         }
         texIdentifier = null;
-        mcTexture     = null;
+        mcRes         = null;
+        mcImage       = null;
         texW = texH   = 0;
         pixelInts     = null;
         pixelBuffer   = null;
     }
+
+    /** Ferme les ressources GPU puis l'image, donc libère notre tampon natif (ordre de l'ancien
+     *  DynamicTexture.close()). */
+    private static void closeGpu(TextureResources res, NativeImage image) {
+        if (res != null) res.close();
+        if (image != null) image.close();
+    }
+
+    /** Ressources GPU de la vue (null tant qu'aucune texture n'est créée). */
+    TextureResources getTextureResources() { return mcRes; }
 
     // =========================================================================
     //  Pont JS↔Java — par FILE, vidée à la demande

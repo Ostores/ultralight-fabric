@@ -5,7 +5,8 @@ import net.minecraft.client.Minecraft;
 import com.mojang.blaze3d.platform.cursor.CursorType;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.renderer.RenderPipelines;
+
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -281,8 +282,12 @@ public final class UltralightPanel implements AutoCloseable {
         if (tw <= 0 || th <= 0 || drawW <= 0 || drawH <= 0) return;
         // Texture physique échantillonnée en entier, dessinée à la taille logique du rectangle :
         // 1 texel = 1 pixel physique, donc net quel que soit le GUI Scale.
-        graphics.blit(RenderPipelines.GUI_TEXTURED, id,
-                drawX, drawY, 0f, 0f, drawW, drawH, tw, th, tw, th);
+        // 26.4 : on dessine la vue GPU et son échantillonneur directement, sans repasser par le
+        // TextureManager, donc sans chargement différé ni échantillonneur de repli.
+        TextureResources res = view.getTextureResources();
+        if (res == null) return;
+        graphics.blit(res.textureView(), res.sampler(),
+                drawX, drawY, drawX + drawW, drawY + drawH, 0f, 1f, 0f, 1f);
     }
 
     // =========================================================================

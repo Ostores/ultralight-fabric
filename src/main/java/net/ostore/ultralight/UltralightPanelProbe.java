@@ -341,7 +341,7 @@ final class UltralightPanelProbe {
                 case 222 -> checkKeyCode("touche virgule", 188);
                 case 224 -> {
                     // AZERTY : la touche qui porte le A est a la position du Q QWERTY.
-                    KeyEvent a = new KeyEvent(InputConstants.KEY_Q, 'a', 0);
+                    KeyEvent a = new KeyEvent(InputConstants.KEY_Q, 'a', 0, false);
                     panel.keyPressed(a);
                     panel.keyReleased(a);
                 }
@@ -694,8 +694,8 @@ final class UltralightPanelProbe {
         }
 
         @Override
-        public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-            super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+        public void extractRenderState(GuiGraphicsExtractor graphics) {
+            super.extractRenderState(graphics);
             lastRenderNanos = System.nanoTime();
 
             // La phase perf comporte une configuration SANS panneau (la reference) : son compteur
