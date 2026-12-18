@@ -1,5 +1,23 @@
 # Changelog
 
+## Branche 26.4 : Minecraft 26.4.1
+
+Même version de bibliothèque (3.1.1) que la branche 26.3, portée sur Minecraft 26.4.1 : loader 0.20.1,
+Fabric API 0.170.0, Loom 1.20.1, Gradle 9.9.0. L'API publique ne change pas.
+
+### Interne
+
+- `DynamicTexture` n'existe plus : la vue garde elle-même l'image native et les ressources GPU
+  (`TextureResources`), les envoie par `NativeImage.writeToGpuTexture` (plein) ou `writeToTexture`
+  (bande sale), et les ferme dans l'ordre d'avant (GPU puis image, donc le tampon natif).
+  L'identifiant de texture reste inscrit auprès du `TextureManager` par un `ExternalTextureProvider`.
+- Le panneau se dessine par `GuiGraphicsExtractor.blit(vue, échantillonneur, ...)` : plus de
+  `RenderPipelines`, ni de passage par le gestionnaire de textures.
+- La sonde suit `Screen.extractRenderState(graphics)` (la souris vient de `graphics.mouseX()`) et le
+  nouveau `KeyEvent(key, keycode, modifiers, repeat)`.
+
+---
+
 ## 3.1.1 : Minecraft 26.3
 
 ### Correction
