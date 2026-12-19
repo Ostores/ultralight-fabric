@@ -13,6 +13,7 @@ Ce document décrit la **2.1.0**, branche `26.2`. Pour Minecraft 26.3, voir la b
 
 | Version du mod | Minecraft | Branche | État |
 |---|---|---|---|
+| 4.0.0 | 26.4, 26.4.1 | `26.4` | maintenue |
 | 3.1.1 | 26.3 | `26.3` | maintenue |
 | **2.1.0-SNAPSHOT** | **26.2** | `26.2` | maintenue : rétroportage des 3.0.0 et 3.1.0 qui ne dépendent pas de 26.3 |
 | 2.0.0 | 26.2 | `26.2` | remplacée par 2.1.0 (compatible) |
