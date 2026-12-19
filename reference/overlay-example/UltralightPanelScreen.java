@@ -49,8 +49,8 @@ public final class UltralightPanelScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+    public void extractRenderState(GuiGraphicsExtractor graphics) {   // 26.4 : la souris est dans graphics.mouseX()/mouseY()
+        super.extractRenderState(graphics);
         if (panel != null) panel.render(graphics);   // géométrie + dessin (le moteur tourne avant la GUI)
     }
 

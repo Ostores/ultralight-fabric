@@ -6,10 +6,8 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import com.mojang.blaze3d.platform.InputConstants;
-import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -25,8 +23,8 @@ import java.nio.charset.StandardCharsets;
  *       donc la taille suit la fenêtre, pas le réglage du joueur.</li>
  *   <li>{@code deviceScale = hauteurPhysique / REF_CSS_HEIGHT} → le CSS voit toujours une hauteur
  *       logique constante ({@value #REF_CSS_HEIGHT} px) et s'adapte à la fenêtre.</li>
- *   <li>Dessin via la surcharge « région » de {@code blit} : texture physique échantillonnée en
- *       entier, dessinée sur la taille logique de l'écran → 1 texel = 1 px physique (net).</li>
+ *   <li>Dessin par {@code view.draw(graphics, x, y, w, h)} : texture physique étirée sur la
+ *       taille logique de l'écran → 1 texel = 1 px physique (net).</li>
  *   <li>Souris mappée logique → <b>pixels CSS</b> (device ÷ deviceScale), le piège classique.</li>
  *   <li>Codes touches et boutons : ceux de {@code InputConstants} (scancodes SDL depuis 26.3),
  *       jamais de valeurs codées en dur.</li>
@@ -72,16 +70,11 @@ public final class UltralightDemoScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
         // Ne PAS pomper le moteur ici : il tourne déjà par frame avant la GUI. Écrire dans une
         // texture GPU pendant la phase d'extraction corrompt le lot de dessins de Minecraft.
-        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-        if (view == null) return;
-        Identifier id = view.getTextureIdentifier();
-        if (id == null) return;
-        // texture physique (fbW×fbH) échantillonnée en entier, dessinée sur tout l'écran logique
-        graphics.blit(RenderPipelines.GUI_TEXTURED, id,
-                0, 0, 0f, 0f, width, height, fbW, fbH, fbW, fbH);
+        super.extractRenderState(graphics);
+        if (view != null) view.draw(graphics, 0, 0, width, height);   // tout l'écran logique
     }
 
     // ── Input MC → API de la vue (logique MC → pixels CSS de la vue) ──

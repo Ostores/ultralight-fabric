@@ -1,6 +1,6 @@
 # Ultralight API — guide d'intégration
 
-Mod-API Fabric (client, MC 26.3) qui rend du HTML/CSS/JS dans une texture Minecraft
+Mod-API Fabric (client, MC 26.4) qui rend du HTML/CSS/JS dans une texture Minecraft
 via **Ultralight 1.4 (WebKit 615, ≈ Safari 16.4)** (binding Luminescence). Conçu pour être
 consommé par un autre mod.
 
@@ -10,21 +10,22 @@ consommé par un autre mod.
 
 | Version du mod | Minecraft | Branche | État |
 |---|---|---|---|
-| **3.1.1** | **26.3** | `26.3` | maintenue |
+| **4.0.0** | **26.4, 26.4.1** | `26.4` | maintenue |
+| 3.1.1 | 26.3 | `26.3` | maintenue |
 | 3.1.0, 3.0.0 | 26.3 | `26.3` | remplacées par 3.1.1 (compatible) |
 | 2.1.0-SNAPSHOT | 26.2 | `26.2` | maintenue : rétroportage des 3.0.0 et 3.1.0, plancher d'échelle compris |
 | 2.0.0 | 26.2 | `26.2` | remplacée par 2.1.0 (compatible) |
 | 1.x | 1.21.11 | `main` | gelée |
 
-Une version ne tourne que sur **son** Minecraft : `fabric.mod.json` déclare `~26.3`, le jeu
-refuse de démarrer sur une autre version.
+Une version ne tourne que sur **son** Minecraft : `fabric.mod.json` déclare `~26.4` (26.4 et
+26.4.1, toutes deux vérifiées en jeu), le jeu refuse de démarrer sur une autre version.
 
 ### Dépendance Gradle
 
 L'artefact n'est pas sur un dépôt public : il se publie dans le Maven local depuis ce dépôt.
 
 ```bash
-./gradlew publishToMavenLocal      # côté ultralight, branche 26.3
+./gradlew publishToMavenLocal      # côté ultralight, branche 26.4
 ```
 
 ```gradle
@@ -33,7 +34,7 @@ repositories {
     // + les dépôts habituels (maven.fabricmc.net, mavenCentral)
 }
 dependencies {
-    implementation "net.ostore:ultralight:3.1.1"
+    implementation "net.ostore:ultralight:4.0.0"
 }
 ```
 
@@ -47,7 +48,7 @@ dependencies {
 Et dans le `fabric.mod.json` du mod consommateur :
 
 ```json
-"depends": { "ultralight": ">=3.1.1" }
+"depends": { "ultralight": ">=4.0.0" }
 ```
 
 ### À lire avant d'écrire la moindre ligne
@@ -149,12 +150,14 @@ view.close();                          // libère texture + mémoire native, sto
 ### Rendu vers Minecraft
 | Méthode | Rôle |
 |---|---|
-| `Identifier getTextureIdentifier()` | L'`Identifier` de texture MC à dessiner (`null` tant que pas prêt). |
+| `draw(graphics, x, y, w, h)` | **Dessine la vue** dans un rectangle en coordonnées logiques de la GUI, texture entière étirée dessus. À appeler depuis `extractRenderState` ou un `HudElement`. Ne fait rien tant que la texture n'est pas prête. |
+| `Identifier getTextureIdentifier()` | L'`Identifier` de texture MC (`null` tant que pas prêt), pour qui veut dessiner autrement. |
 | `boolean isTextureReady()` | La texture a-t-elle été peinte au moins une fois. |
 
-Dessine avec **`RenderPipelines.GUI_TEXTURED`** (alpha *straight*). La vue produit de
-l'alpha straight dé-prémultiplié ; **n'utilise PAS** `GUI_TEXTURED_PREMULTIPLIED_ALPHA`
-(zones semi-transparentes délavées).
+Préférer `draw(...)` à un `blit` écrit à la main : l'appel de dessin a changé en 26.2 puis en
+26.4, `draw` absorbe ces changements. Il dessine en alpha *straight* (`GuiPipeline.TEXTURED`) :
+la vue produit de l'alpha dé-prémultiplié, une variante prémultipliée délaverait les zones
+semi-transparentes.
 
 ### Pont JS ↔ Java
 Côté page : `window.ulQuery(data)` (fonction native, injectée à chaque chargement).
@@ -356,11 +359,9 @@ Points qui font qu'un overlay s'adapte à la **fenêtre** (et pas au réglage «
    (`window.getGuiScaledWidth/Height` est l'espace logique « GUI Scale » — ce n'est PAS ce qu'on veut ici.)
 2. **Ne pompe pas le moteur** depuis `extractRenderState()` : il tourne déjà avant la GUI, et y
    écrire dans une texture GPU casse le rendu (voir §1).
-3. **Dessin net** (1 texel = 1 px physique) via la surcharge région de `blit` :
+3. **Dessin net** (1 texel = 1 px physique) : la texture physique étirée sur la taille logique.
    ```java
-   graphics.blit(RenderPipelines.GUI_TEXTURED, id,
-                 0, 0, 0f, 0f, this.width, this.height, fbW, fbH, fbW, fbH);
-   // drawW/drawH = taille logique écran ; regionW/regionH = texW/texH = taille physique
+   view.draw(graphics, 0, 0, this.width, this.height);
    ```
 4. ⚠️ **PIÈGE — coordonnées souris en pixels CSS**, pas device. Ultralight attend
    `device ÷ deviceScale` :
@@ -373,8 +374,8 @@ Points qui font qu'un overlay s'adapte à la **fenêtre** (et pas au réglage «
 
 > **MC 26.x — ce qui a changé côté écran.** Les `Screen` ne dessinent plus dans
 > `render(DrawContext…)` : ils remplissent un état de rendu dans
-> `extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick)`,
-> soumis au GPU ensuite. L'input passe par des records :
+> `extractRenderState(GuiGraphicsExtractor graphics)`, soumis au GPU ensuite. Depuis 26.4 la
+> position de la souris n'est plus passée en argument : `graphics.mouseX()` / `graphics.mouseY()`. L'input passe par des records :
 > `mouseClicked(MouseButtonEvent, boolean)` / `mouseReleased(MouseButtonEvent)` (`e.x()`, `e.y()`,
 > `e.button()`), `keyPressed/keyReleased(KeyEvent)` (`e.key()`, `e.modifiers()`),
 > `charTyped(CharacterEvent)` (`e.codepointAsString()`). Voir

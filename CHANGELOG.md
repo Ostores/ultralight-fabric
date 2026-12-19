@@ -1,9 +1,20 @@
 # Changelog
 
-## Branche 26.4 : Minecraft 26.4.1
+## 4.0.0 : Minecraft 26.4
 
-Même version de bibliothèque (3.1.1) que la branche 26.3, portée sur Minecraft 26.4.1 : loader 0.20.1,
-Fabric API 0.170.0, Loom 1.20.1, Gradle 9.9.0. L'API publique ne change pas.
+Portage sur **Minecraft 26.4 et 26.4.1** (`~26.4`, les deux vérifiés en jeu) : loader 0.20.1,
+Fabric API 0.170.0, Loom 1.20.1, Gradle 9.9.0. Même contenu fonctionnel que la 3.1.1 ; la version
+majeure suit la version de Minecraft, comme pour 2.x (26.2) et 3.x (26.3).
+
+### Pour les mods consommateurs
+
+- L'API de la bibliothèque ne change pas : un mod écrit pour la 3.1.1 compile tel quel contre elle.
+- Ce qui change est côté Minecraft : `Screen.extractRenderState(GuiGraphicsExtractor)` perd ses
+  arguments de souris (`graphics.mouseX()` / `mouseY()`), et `KeyEvent` prend un quatrième champ
+  (`repeat`).
+- **Nouveau : `UltralightBrowserView.draw(graphics, x, y, w, h)`** dessine la vue dans un
+  rectangle. La recette manuelle n'a plus à écrire de `blit` : celui-ci a changé en 26.2 puis en
+  26.4 (`RenderPipelines` remplacé par `GuiPipeline`).
 
 ### Interne
 
@@ -11,10 +22,16 @@ Fabric API 0.170.0, Loom 1.20.1, Gradle 9.9.0. L'API publique ne change pas.
   (`TextureResources`), les envoie par `NativeImage.writeToGpuTexture` (plein) ou `writeToTexture`
   (bande sale), et les ferme dans l'ordre d'avant (GPU puis image, donc le tampon natif).
   L'identifiant de texture reste inscrit auprès du `TextureManager` par un `ExternalTextureProvider`.
-- Le panneau se dessine par `GuiGraphicsExtractor.blit(vue, échantillonneur, ...)` : plus de
-  `RenderPipelines`, ni de passage par le gestionnaire de textures.
-- La sonde suit `Screen.extractRenderState(graphics)` (la souris vient de `graphics.mouseX()`) et le
-  nouveau `KeyEvent(key, keycode, modifiers, repeat)`.
+- Le dessin passe par `GuiGraphicsExtractor.blit(vue GPU, échantillonneur, ...)`, pipeline
+  `TEXTURED` : plus de détour par le gestionnaire de textures.
+- Build : Loom 1.20 exige que Gradle tourne sur Java 25 (`gradle/gradle-daemon-jvm.properties`).
+
+### Vérifié en jeu
+
+Sonde complète sur 26.4.1 (géométrie avec captures, 23 vérifications d'entrée, perf) ; sonde
+d'entrée sur 26.4 ; jar publié chargé seul sur 26.4. Partout 23/23, aucune erreur OpenGL. Coût
+mesuré (tour 2) : 0,11 ms par frame pour une page statique, 0,44 ms pour une page animée plein
+écran.
 
 ---
 

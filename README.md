@@ -1,6 +1,6 @@
 # ultralight-fabric
 
-Mod-API **Fabric** (client, Minecraft **26.3**) qui rend du **HTML / CSS / JS** dans une texture
+Mod-API **Fabric** (client, Minecraft **26.4**) qui rend du **HTML / CSS / JS** dans une texture
 Minecraft via **[Ultralight](https://ultralig.ht) 1.4 (WebKit 615 ≈ Safari 16.4)**, exposé pour
 être consommé par d'autres mods.
 
@@ -17,7 +17,7 @@ là où une solution Chromium (MCEF) serait bien plus lourde.
 | Plateformes | ✅ Windows x64 · ✅ Linux x64 · ✅ macOS arm64 *(Intel mac : non encore packagé)* |
 | Rendu | CPU mode → texture MC (BGRA prémultiplié → RGBA straight-alpha, copie native) |
 | Natifs | **téléchargés au 1er lancement** (façon MCEF), pas embarqués → jar léger (~15 Mo) |
-| Toolchain | Java **25**, Gradle 9.7, fabric-loom 1.17 (MC 26.x n'est plus obfusqué : ni yarn ni intermediary) |
+| Toolchain | Java **25**, Gradle 9.9, fabric-loom 1.20 (MC 26.x n'est plus obfusqué : ni yarn ni intermediary) |
 
 CSS moderne (WebKit 615) : grid, flexbox `gap`, `aspect-ratio`, `clip-path`,
 `-webkit-backdrop-filter`, `var()`, transitions, `inset`, `overflow:clip`…
@@ -42,7 +42,10 @@ si la version change).
 
 ## Build (développeurs)
 
-Prérequis : **JDK 25** (MC 26.x compile en release 25). Le wrapper Gradle (9.7) se charge du reste.
+Prérequis : **JDK 25** (MC 26.x compile en release 25). Le wrapper Gradle (9.9) se charge du reste.
+Depuis Loom 1.20, Gradle lui-même doit tourner sur Java 25 : `gradle/gradle-daemon-jvm.properties`
+l'exige, et Gradle va chercher un JDK 25 installé (celui d'IntelliJ dans `~/.jdks` convient),
+quel que soit le `java` du `PATH`.
 
 ```bash
 # 1. Place l'API Luminescence dans libs/ :  libs/luminescence-2026.1.0.jar
@@ -90,7 +93,7 @@ sur la release `natives-1.4.0`.
 > **Dépendance, versions, et les pièges à connaître avant d'écrire la moindre ligne** (entrée SDL
 > depuis 26.3, ne jamais pomper le moteur soi-même) : section
 > **[Consommer depuis un autre mod](docs/API.md#consommer-depuis-un-autre-mod)** de `docs/API.md`.
-> Coordonnées : `net.ostore:ultralight:3.1.1` via `mavenLocal()`, en `implementation`.
+> Coordonnées : `net.ostore:ultralight:4.0.0` via `mavenLocal()`, en `implementation`.
 
 `UltralightEngine.init()` dans `onInitializeClient`, puis **`UltralightPanel`** : il possède la
 géométrie (taille de vue, `deviceScale`, rectangle de dessin, conversion des coordonnées souris)

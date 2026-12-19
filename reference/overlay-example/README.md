@@ -1,7 +1,7 @@
 # Exemple de référence : overlay web interactif (NON compilé avec le mod)
 
 Ces fichiers **ne font pas partie du mod** (ils sont hors de `src/`). Ce sont des exemples à
-reprendre côté **mod consommateur**, écrits pour **Minecraft 26.3**.
+reprendre côté **mod consommateur**, écrits pour **Minecraft 26.4**.
 
 ## Fichiers
 
@@ -42,10 +42,9 @@ Page animée (CSS, `requestAnimationFrame`) : `.animated(true)` sur le panneau, 
    logique constante et la page se met en page de façon responsive.
 3. **Coordonnées souris en pixels CSS** (pixels device ÷ `deviceScale`), pas en pixels device :
    `viewX = screenX / this.width * (fbW / deviceScale)`. C'est LE piège de la version manuelle.
-4. **Dessin net** via la surcharge « région » de `blit(pipeline, id, x, y, u, v, drawW, drawH,
-   regionW, regionH, texW, texH)` : `drawW/drawH` = taille logique à l'écran,
-   `regionW/regionH = texW/texH` = taille physique de la texture. Pipeline
-   `RenderPipelines.GUI_TEXTURED` (alpha straight), pas la variante prémultipliée.
+4. **Dessin net** : `view.draw(graphics, x, y, w, h)` étire la texture physique sur la taille
+   logique du rectangle, en alpha straight. L'appel de dessin de Minecraft a changé deux fois
+   (26.2, 26.4) : passer par `draw` évite de le réécrire à chaque version.
 5. **Curseurs** : rien à câbler. La vue applique elle-même le curseur demandé par la page via les
    curseurs vanilla (`CursorTypes`).
 
