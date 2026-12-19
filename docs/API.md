@@ -10,6 +10,7 @@ consommé par un autre mod.
 
 | Version du mod | Minecraft | Branche | État |
 |---|---|---|---|
+| 4.0.0 | 26.4, 26.4.1 | `26.4` | maintenue |
 | **3.1.1** | **26.3** | `26.3` | maintenue |
 | 3.1.0, 3.0.0 | 26.3 | `26.3` | remplacées par 3.1.1 (compatible) |
 | 2.1.0-SNAPSHOT | 26.2 | `26.2` | maintenue : rétroportage des 3.0.0 et 3.1.0, plancher d'échelle compris |
