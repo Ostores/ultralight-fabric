@@ -22,6 +22,7 @@ import me.ayydxn.luminescence.view.ULViewListener;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.KeyEvent;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.renderer.texture.ExternalTextureProvider;
@@ -231,6 +232,22 @@ public final class UltralightBrowserView {
     public void setCursorHandler(Consumer<CursorType> handler) { this.cursorHandler = handler; }
 
     public Identifier getTextureIdentifier() { return textureReady ? texIdentifier : null; }
+
+    /**
+     * Dessine la vue dans le rectangle donné (coordonnées logiques de la GUI), texture entière
+     * étirée sur le rectangle : à taille physique égale, 1 texel = 1 pixel, donc net quel que soit
+     * le GUI Scale. Ne fait rien tant que la texture n'est pas prête.
+     *
+     * <p>À appeler depuis {@code Screen.extractRenderState} ou un {@code HudElement}. C'est le seul
+     * point de la recette manuelle qui dépend de la version de Minecraft (le blit a changé en 26.2,
+     * puis en 26.4) : passer par ici évite d'avoir à le réécrire à chaque version.
+     */
+    public void draw(GuiGraphicsExtractor graphics, int x, int y, int width, int height) {
+        if (!textureReady || mcRes == null || width <= 0 || height <= 0) return;
+        // Vue GPU et échantillonneur dessinés directement (pipeline TEXTURED, alpha straight) :
+        // pas de détour par le TextureManager, donc ni chargement différé ni texture de repli.
+        graphics.blit(mcRes.textureView(), mcRes.sampler(), x, y, x + width, y + height, 0f, 1f, 0f, 1f);
+    }
     /** Largeur en pixels de la texture courante — à passer en argument de région au blit. */
     public int getTextureWidth()             { return textureReady ? texW : 0; }
     /** Hauteur en pixels de la texture courante — à passer en argument de région au blit. */
