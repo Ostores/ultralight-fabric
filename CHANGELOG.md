@@ -1,5 +1,30 @@
 # Changelog
 
+## 4.0.1 : natifs vérifiés
+
+### Sécurité
+
+Jusqu'à la 4.0.0, les natifs téléchargés au premier lancement étaient chargés sans contrôle de
+leur contenu : un fichier remplacé sur la release GitHub aurait été exécuté chez les joueurs.
+
+- Le mod contient l'empreinte SHA-256 du zip de chaque plateforme. Le zip est vérifié avant toute
+  extraction, y compris avec `-Dultralight.natives.url`.
+- Chaque fichier de `bin/` et `resources/` est recontrôlé à chaque lancement. Un fichier modifié,
+  ou en trop dans `bin/`, fait réinstaller le pack. Sans réseau, rien n'est chargé.
+- Seules les bibliothèques de la liste sont préchargées (Linux, macOS).
+- Une plateforme sans empreinte connue est refusée.
+- L'installation passe par un dossier temporaire.
+
+Les fichiers déjà installés et conformes ne sont pas retéléchargés.
+
+### Pour les développeurs
+
+- Des natifs posés à la main et différents du pack sont désormais remplacés. Pour les garder :
+  `-Dultralight.natives.unverified=true`.
+- Tests : `./gradlew test`.
+
+---
+
 ## 4.0.0 : Minecraft 26.4
 
 Portage sur **Minecraft 26.4 et 26.4.1** (`~26.4`, les deux vérifiés en jeu) : loader 0.20.1,

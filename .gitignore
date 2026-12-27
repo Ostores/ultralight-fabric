@@ -21,3 +21,5 @@
 
 # Logs CI téléchargés en local (debug)
 /log action/
+# Journaux écrits par les tests
+/logs/

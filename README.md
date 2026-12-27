@@ -29,11 +29,17 @@ Le jar du mod **ne contient pas** le SDK Ultralight ni le pont JNI. Au premier l
 `UltralightNativeLoader` détecte la plateforme et **télécharge** le pack correspondant
 (`ultralight-natives-<platform>.zip` = SDK Ultralight 1.4 + `LuminescenceJNI`) depuis la
 [release `natives-1.4.0`](../../releases/tag/natives-1.4.0), le dézippe dans
-`<gameDir>/ultralight-1.4/`, puis le charge. C'est mis en cache (re-téléchargement uniquement
-si la version change).
+`<gameDir>/ultralight-1.4/`, puis le charge. C'est mis en cache.
 
-- Base de téléchargement surchargeable : `-Dultralight.natives.url=<url/>`.
-- Dev hors-ligne : place les natifs dans `<gameDir>/ultralight-1.4/bin` → le téléchargement est ignoré.
+Le jar contient l'empreinte SHA-256 de chaque zip et de chaque fichier qu'il contient. Le zip est
+vérifié avant extraction. Les fichiers installés sont recontrôlés à chaque lancement : un fichier
+modifié, ou en trop dans `bin/`, fait retélécharger le pack. Rien de non conforme n'est chargé.
+
+- Base de téléchargement surchargeable : `-Dultralight.natives.url=<url/>`. Le miroir doit servir
+  les mêmes fichiers.
+- Dev hors-ligne : place `bin/` et `resources/` du pack dans `<gameDir>/ultralight-1.4/`.
+- Natifs compilés à la main : `-Dultralight.natives.unverified=true` les charge **sans contrôle**.
+  Réservé au développement, le journal le signale à chaque lancement.
 - Désactivation manuelle du rendu HTML : `-Dultralight.disable=true` (ou `ULTRALIGHT_DISABLE=true`).
 - **CPU sans AVX2** (Intel Ivy Bridge et antérieurs, AMD antérieurs à Excavator) : les natifs
   WebKit 615 utilisent des instructions AVX2 → le rendu HTML se **désactive automatiquement** sur
@@ -83,17 +89,28 @@ cassée, le jeu échoue sur un `NoClassDefFoundError` au lieu de démarrer. En a
 qu'il se charge.
 
 ### Régénérer les packs de natifs
-Les packs Linux/macOS sont produits et publiés automatiquement par le workflow
+Les packs Linux/macOS sont produits et publiés par le workflow
 **`.github/workflows/build-luminescence-natives.yml`** (Actions → Run workflow). Le pack
-Windows est assemblé localement (VS 2026 indisponible sur les runners GitHub) et uploadé à la main
-sur la release `natives-1.4.0`.
+Windows est assemblé localement (VS 2026 indisponible sur les runners GitHub) et uploadé à la main.
+
+**Ne jamais remplacer un zip d'une release existante** : les mods déjà distribués attendent son
+empreinte et le refuseraient. Deux compilations ne donnent pas le même fichier. Pour republier :
+
+1. Choisir un nouveau tag de release (ex. `natives-1.4.0-r3`), le reporter dans `NATIVES_RELEASE`
+   du workflow et dans `RELEASE_BASE` de `UltralightNativeLoader`.
+2. Lancer le workflow et ajouter le pack Windows à la même release (les trois zips, même inchangés).
+3. Télécharger les trois zips dans un dossier neuf, contrôler leur provenance, puis recalculer les
+   empreintes :
+   `python -I scripts/empreintes-natifs.py <les trois zips>`
+4. Relire le diff de `src/main/resources/net/ostore/ultralight/natives/`, lancer
+   `./gradlew test`, monter la version du mod et la publier.
 
 ## API (mods consommateurs)
 
 > **Dépendance, versions, et les pièges à connaître avant d'écrire la moindre ligne** (entrée SDL
 > depuis 26.3, ne jamais pomper le moteur soi-même) : section
 > **[Consommer depuis un autre mod](docs/API.md#consommer-depuis-un-autre-mod)** de `docs/API.md`.
-> Coordonnées : `net.ostore:ultralight:4.0.0` via `mavenLocal()`, en `implementation`.
+> Coordonnées : `net.ostore:ultralight:4.0.1` via `mavenLocal()`, en `implementation`.
 
 `UltralightEngine.init()` dans `onInitializeClient`, puis **`UltralightPanel`** : il possède la
 géométrie (taille de vue, `deviceScale`, rectangle de dessin, conversion des coordonnées souris)

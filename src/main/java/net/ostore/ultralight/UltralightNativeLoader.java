@@ -4,20 +4,15 @@ import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
 
 /**
  * Chargement des natifs Ultralight 1.4 (SDK + pont JNI Luminescence) — <b>téléchargés au
@@ -25,9 +20,9 @@ import java.util.zip.ZipInputStream;
  *
  * <p>Au 1er run : détection de la plateforme → téléchargement de
  * {@code ultralight-natives-<platform>.zip} (bin/ {UL libs + LuminescenceJNI} + resources/)
- * depuis la release GitHub → dézippé dans {@code <gameDir>/ultralight-1.4/} → chargé.
- * Idempotent (marqueur de version). Repli : si les natifs sont déjà présents (placés à la
- * main), aucun téléchargement (pratique pour le dev hors-ligne).
+ * depuis la release GitHub → contrôle de son empreinte → mise en place dans
+ * {@code <gameDir>/ultralight-1.4/} → chargement. Ensuite, chaque fichier installé est recontrôlé
+ * à chaque lancement (voir {@link UltralightNativePack}).
  *
  * <p>Avantages : jar léger, multi-plateforme, et pas de redistribution des binaires Ultralight
  * (le joueur les récupère et accepte la licence).
@@ -37,17 +32,15 @@ final class UltralightNativeLoader {
     private static final Logger LOG = LoggerFactory.getLogger("ultralight/loader");
 
     static final String SDK_DIR_NAME = "ultralight-1.4";
-    private static final String SDK_VERSION = "1.4.0";
-    /** Révision du contenu des packs de natifs. À incrémenter quand on republie un pack (ex.
-     *  ajout de libs d'appoint bundlées) → force le re-téléchargement chez les clients. */
-    private static final String PACK_REV = "2";
 
-    /** Base de téléchargement des packs de natifs (release GitHub). Surchargeable via -D. */
+    /** Base de téléchargement des packs de natifs (release GitHub). Surchargeable via -D : le
+     *  miroir doit alors servir les mêmes fichiers, l'empreinte reste contrôlée. */
     private static final String RELEASE_BASE = System.getProperty(
             "ultralight.natives.url",
             "https://github.com/Ostores/ultralight-fabric/releases/download/natives-1.4.0/");
 
-    private static final String VERSION_FILE = ".ul-natives-version";
+    /** Réservé au développement : charge sans contrôle les natifs posés à la main dans bin/. */
+    private static final boolean UNVERIFIED = Boolean.getBoolean("ultralight.natives.unverified");
 
     private static volatile boolean loaded = false;
     private static Path loadedSdkDir = null;
@@ -72,7 +65,17 @@ final class UltralightNativeLoader {
 
         Path sdkDir = FabricLoader.getInstance().getGameDir().resolve(SDK_DIR_NAME);
         Path binDir = sdkDir.resolve("bin");
-        if (!ensureNatives(platform, sdkDir, binDir)) return null;
+        UltralightNativePack pack = UltralightNativePack.forPlatform(platform);
+        boolean unverified = UNVERIFIED && nativesComplete(platform, binDir);
+        if (unverified) {
+            LOG.warn("[ul] -Dultralight.natives.unverified : natifs de {} chargés SANS contrôle "
+                    + "d'empreinte. Réservé au développement.", binDir);
+        } else if (pack == null) {
+            LOG.error("[ul] Aucune empreinte connue pour {} : natifs refusés.", platform);
+            return null;
+        } else if (!pack.ensureInstalled(sdkDir, UltralightNativeLoader::download)) {
+            return null;
+        }
 
         try {
             // Indique à Luminescence où trouver SON pont JNI (qu'on a téléchargé dans bin/).
@@ -82,7 +85,7 @@ final class UltralightNativeLoader {
             }
             // Précharge les deps système bundlées (ex. libbz2 absente d'un runtime minimal/Flatpak)
             // AVANT que Luminescence ne charge libWebCore → le linker les résout depuis la mémoire.
-            preloadBundledDeps(platform, binDir);
+            preloadBundledDeps(platform, unverified ? listFiles(binDir) : pack.libraries(binDir));
             me.ayydxn.luminescence.internal.UltralightNativeLoader.load(binDir.toAbsolutePath());
         } catch (Throwable t) {
             LOG.error("[ul] Chargement des natifs Ultralight 1.4 / Luminescence échoué", t);
@@ -95,51 +98,9 @@ final class UltralightNativeLoader {
         return sdkDir;
     }
 
-    /** Télécharge + dézippe le pack si absent/obsolète. Repli : natifs déjà présents → OK. */
-    private static boolean ensureNatives(String platform, Path sdkDir, Path binDir) {
-        Path marker = sdkDir.resolve(VERSION_FILE);
-        String tag = SDK_VERSION + "-" + platform + "-r" + PACK_REV;
-        try {
-            if (Files.isRegularFile(marker)
-                    && tag.equals(Files.readString(marker, StandardCharsets.UTF_8).trim())
-                    && nativesComplete(platform, binDir)) {
-                return true; // déjà installé (SDK + JNI présents)
-            }
-        } catch (Exception ignore) {}
-
-        // Repli dev : natifs placés à la main (SDK UL + JNI présents) → pas de téléchargement.
-        if (nativesComplete(platform, binDir)) {
-            LOG.info("[ul] Natifs déjà présents dans {} — téléchargement ignoré.", binDir);
-            writeMarker(marker, tag);
-            return true;
-        }
-
-        String url = RELEASE_BASE + "ultralight-natives-" + platform + ".zip";
-        LOG.info("[ul] Téléchargement des natifs Ultralight 1.4 [{}] depuis {} …", platform, url);
-        try {
-            Files.createDirectories(sdkDir);
-            Path zip = Files.createTempFile("ul-natives-", ".zip");
-            try {
-                download(url, zip);
-                unzip(zip, sdkDir);
-            } finally {
-                Files.deleteIfExists(zip);
-            }
-            if (!nativesComplete(platform, binDir)) {
-                LOG.error("[ul] Pack téléchargé invalide (SDK Ultralight ou JNI absent) pour {}.", platform);
-                return false;
-            }
-            writeMarker(marker, tag);
-            LOG.info("[ul] Natifs Ultralight 1.4 [{}] installés.", platform);
-            return true;
-        } catch (Throwable t) {
-            LOG.error("[ul] Téléchargement/extraction des natifs échoué ({}). "
-                    + "Vérifie ta connexion ou place les natifs dans {} manuellement.", t.getMessage(), binDir);
-            return false;
-        }
-    }
-
-    private static void download(String url, Path dest) throws Exception {
+    private static void download(String fileName, Path dest) throws Exception {
+        String url = RELEASE_BASE + fileName;
+        LOG.info("[ul] Téléchargement des natifs Ultralight 1.4 depuis {} …", url);
         HttpClient client = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NORMAL)
                 .build();
@@ -150,54 +111,25 @@ final class UltralightNativeLoader {
         }
     }
 
-    /** Dézippe en se protégeant du zip-slip. */
-    private static void unzip(Path zip, Path destDir) throws Exception {
-        Path root = destDir.toAbsolutePath().normalize();
-        try (InputStream fin = Files.newInputStream(zip);
-             ZipInputStream zin = new ZipInputStream(fin)) {
-            ZipEntry e;
-            while ((e = zin.getNextEntry()) != null) {
-                Path out = root.resolve(e.getName()).normalize();
-                if (!out.startsWith(root)) throw new IllegalStateException("Zip slip: " + e.getName());
-                if (e.isDirectory()) {
-                    Files.createDirectories(out);
-                } else {
-                    Files.createDirectories(out.getParent());
-                    Files.copy(zin, out, StandardCopyOption.REPLACE_EXISTING);
-                }
-                zin.closeEntry();
-            }
-        }
-    }
-
-    private static void writeMarker(Path marker, String tag) {
-        try { Files.writeString(marker, tag, StandardCharsets.UTF_8); } catch (Exception ignore) {}
-    }
-
     /**
-     * Précharge les bibliothèques d'appoint bundlées dans {@code bin/} (toute lib partagée qui
+     * Précharge les bibliothèques d'appoint du pack (toute lib partagée de la liste qui
      * n'est pas un binaire principal du SDK) AVANT que Luminescence ne charge le SDK. Utile quand
      * une dépendance système de {@code libWebCore} manque (ex. {@code libbz2.so.1.0} dans un
      * runtime minimal / sandbox Flatpak) : une fois la lib chargée en mémoire, le linker la résout
      * pour satisfaire les entrées NEEDED. Plusieurs passes → gère les inter-dépendances.
      * Windows : rien (les DLLs embarquent/chargent leurs deps autrement).
      */
-    private static void preloadBundledDeps(String platform, Path binDir) {
+    private static void preloadBundledDeps(String platform, List<Path> libraries) {
         if (platform.startsWith("windows")) return;
         String ext = platform.startsWith("macos") ? ".dylib" : ".so";
         List<String> mainLibs = List.of(
                 "libWebCore", "libUltralight", "libUltralightCore", "libAppCore", "libLuminescenceJNI");
         List<Path> helpers = new ArrayList<>();
-        try (var s = Files.list(binDir)) {
-            s.filter(Files::isRegularFile).forEach(p -> {
-                String n = p.getFileName().toString();
-                int idx = n.indexOf(ext);
-                if (idx < 0) return;                        // pas une lib partagée
-                String base = n.substring(0, idx);          // "libbz2" pour libbz2.so.1.0
-                if (!mainLibs.contains(base)) helpers.add(p); // lib d'appoint bundlée
-            });
-        } catch (Exception e) {
-            return;
+        for (Path p : libraries) {
+            String n = p.getFileName().toString();
+            int idx = n.indexOf(ext);
+            if (idx < 0) continue;                                  // pas une lib partagée
+            if (!mainLibs.contains(n.substring(0, idx))) helpers.add(p); // "libbz2" pour libbz2.so.1.0
         }
         if (helpers.isEmpty()) return;
         List<Path> pending = new ArrayList<>(helpers);
@@ -216,6 +148,15 @@ final class UltralightNativeLoader {
         if (!pending.isEmpty()) LOG.warn("[ul] Libs d'appoint non préchargées : {}", pending);
     }
 
+    /** Contenu de bin/, pour le seul mode sans contrôle. */
+    private static List<Path> listFiles(Path dir) {
+        try (var s = Files.list(dir)) {
+            return s.filter(Files::isRegularFile).toList();
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
     private static String jniLibName(String platform) {
         if (platform.startsWith("windows")) return "LuminescenceJNI.dll";
         if (platform.startsWith("macos"))   return "libLuminescenceJNI.dylib";
@@ -229,12 +170,7 @@ final class UltralightNativeLoader {
         return "libWebCore.so";
     }
 
-    /**
-     * Vrai si le pont JNI <b>et</b> le cœur du SDK Ultralight sont présents dans {@code bin/}.
-     * On ne se fie pas au seul JNI : un pack partiel (JNI sans les dylibs du SDK, ou une install
-     * interrompue) laissait sinon un {@code bin/} « valide » que Luminescence rejetait ensuite
-     * ({@code WebCore introuvable}). Vérifier le cœur du SDK rend l'install auto-réparable.
-     */
+    /** Vrai si le pont JNI <b>et</b> le cœur du SDK Ultralight sont présents dans {@code bin/}. */
     private static boolean nativesComplete(String platform, Path binDir) {
         return Files.isRegularFile(binDir.resolve(jniLibName(platform)))
             && Files.isRegularFile(binDir.resolve(sdkCoreLibName(platform)));

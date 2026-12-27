@@ -36,7 +36,12 @@ dependencies {
     implementation('com.ibm.icu:icu4j:78.3')
     include('com.ibm.icu:icu4j:78.3')
     // Les NATIFS (SDK Ultralight + pont JNI) ne sont PAS embarqués : téléchargés au runtime.
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.13.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.13.4'
 }
+
+test { useJUnitPlatform() }
 
 // Embarque l'attribution dans le jar (licence Ultralight Free : attribution requise).
 processResources {
